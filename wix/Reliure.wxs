@@ -1,0 +1,103 @@
+<!--
+  Installeur MSI de Reliure (WiX 5). Construit par wix/build-msi.ps1.
+
+  Paquet à double usage : l'utilisateur choisit « Pour tous les utilisateurs »
+  (Program Files, invite UAC ; choix par défaut) ou « Pour moi seulement »
+  (%LOCALAPPDATA%\Programs, sans droits administrateur).
+  Le dossier d'installation est noté dans HKMU\Software\KOUAME\Reliure (HKLM ou HKCU
+  selon la portée) : l'appli s'en sert pour se mettre à jour avec le MSI suivant.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="Reliure"
+           Manufacturer="KOUAME"
+           Version="$(var.Version)"
+           UpgradeCode="b6adeb6f-69f0-4370-8ad7-03060e52f84e"
+           Scope="perUserOrMachine"
+           Language="1036">
+    <SummaryInformation Manufacturer="KOUAME" Description="Reliure — dossiers d'images en CBZ ou PDF" />
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="Une version plus récente de Reliure est déjà installée." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="ReliureIcon" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="ReliureIcon" />
+
+    <!-- Écrans : contrat (wix/Licence.txt) → portée → dossier → installation. -->
+    <Property Id="ApplicationFolderName" Value="Reliure" />
+    <Property Id="WixAppFolder" Value="WixPerMachineFolder" />
+    <ui:WixUI Id="WixUI_Advanced" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicencePath)" />
+    <!-- Dossiers par défaut de WixUI_Advanced remplacés : « Program Files » 64 bits
+         (et non « Program Files (x86) ») et %LOCALAPPDATA%\Programs (usage Windows). -->
+    <SetProperty Id="WixPerMachineFolder" Value="[ProgramFiles64Folder][ApplicationFolderName]"
+                 After="WixSetDefaultPerMachineFolder" Sequence="both" />
+    <SetProperty Id="WixPerUserFolder" Value="[LocalAppDataFolder]Programs\[ApplicationFolderName]"
+                 After="WixSetDefaultPerUserFolder" Sequence="both" />
+
+    <!-- Case « Lancer Reliure » cochée sur le dernier écran. -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Lancer Reliure" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WixShellExecTarget" Value="[#ReliureExeFile]" />
+    <CustomAction Id="LaunchReliure" BinaryRef="Wix4UtilCA_X64" DllEntry="WixShellExec" Impersonate="yes" />
+    <UI>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchReliure"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
+    </UI>
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="APPLICATIONFOLDER" Name="Reliure" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <ComponentGroup Id="AppFiles" Directory="APPLICATIONFOLDER">
+      <Component Id="ReliureExe">
+        <File Id="ReliureExeFile" Source="$(var.BinDir)\reliure.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="Img2comicExe">
+        <File Id="Img2comicExeFile" Source="$(var.BinDir)\img2comic.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="InstallDirRegistry">
+        <RegistryValue Root="HKMU" Key="Software\KOUAME\Reliure" Name="InstallDir"
+                       Type="string" Value="[APPLICATIONFOLDER]" KeyPath="yes" />
+      </Component>
+      <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder">
+        <Shortcut Id="ReliureShortcut" Name="Reliure" Description="Dossiers d'images en CBZ ou PDF"
+                  Target="[#ReliureExeFile]" WorkingDirectory="APPLICATIONFOLDER" Icon="ReliureIcon" />
+        <RegistryValue Root="HKMU" Key="Software\KOUAME\Reliure" Name="StartMenuShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <!-- « Désinstaller Reliure » dans le dossier d'installation. -->
+      <Component Id="UninstallShortcut">
+        <Shortcut Id="ReliureUninstallShortcut" Name="Désinstaller Reliure"
+                  Description="Désinstaller Reliure de cet ordinateur"
+                  Target="[System64Folder]msiexec.exe" Arguments="/x [ProductCode]"
+                  Icon="ReliureIcon" />
+        <RegistryValue Root="HKMU" Key="Software\KOUAME\Reliure" Name="UninstallShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- Raccourci sur le bureau (bureau commun pour tous les utilisateurs, sinon celui de
+         l'utilisateur). Installé par défaut ; décochable via « Avancé ». -->
+    <ComponentGroup Id="DesktopShortcutGroup" Directory="DesktopFolder">
+      <Component Id="DesktopShortcut">
+        <Shortcut Id="ReliureDesktopShortcut" Name="Reliure" Description="Dossiers d'images en CBZ ou PDF"
+                  Target="[#ReliureExeFile]" WorkingDirectory="APPLICATIONFOLDER" Icon="ReliureIcon" />
+        <RegistryValue Root="HKMU" Key="Software\KOUAME\Reliure" Name="DesktopShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="Reliure" AllowAbsent="no"
+             Description="L'application Reliure et l'outil en ligne de commande img2comic.">
+      <ComponentGroupRef Id="AppFiles" />
+      <Feature Id="Desktop" Title="Raccourci sur le bureau" Level="1"
+               Description="Ajoute un raccourci vers Reliure sur le bureau.">
+        <ComponentGroupRef Id="DesktopShortcutGroup" />
+      </Feature>
+    </Feature>
+  </Package>
+</Wix>

@@ -1,0 +1,1267 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Reliure</title>
+<script>
+  // Thème connu avant le premier rendu (injecté par Rust), pour éviter un flash.
+  document.documentElement.dataset.theme = window.__RELIURE_LOOK || "dark";
+</script>
+<style>
+/* Thème sombre — « encre » : fond quasi noir, texte papier. */
+:root{
+  color-scheme:dark;
+  --bg:#0B0B0D;--bg-rgb:11,11,13;--fg:#F4F1EB;--muted:#9A968F;--faint:#6E6A64;
+  --ov:255,255,255;                       /* teinte des surfaces et filets */
+  --accent:#E8502C;--accent-hover:#F4714F;--accent-text:#E8502C;--on-accent:#17110E;
+  --green:#5EAE77;--amber:#D9A33C;--amber-text:#E8BC64;
+  --panel-bg:rgba(17,17,20,0.80);--toast-bg:rgba(30,30,34,0.95);--input-bg:rgba(0,0,0,0.30);
+  --shadow:rgba(0,0,0,0.45);--knob:#F4F1EB;
+  --mark-page:#F4F1EB;
+}
+/* Thème clair — « papier » : fond papier, texte encre. Les teintes de texte
+   sont assombries pour garder 4,5:1 sur le papier. */
+:root[data-theme="light"]{
+  color-scheme:light;
+  --bg:#F4F1EB;--bg-rgb:244,241,235;--fg:#17110E;--muted:#635E57;--faint:#8A847B;
+  --ov:23,17,14;
+  --accent:#E8502C;--accent-hover:#D8431F;--accent-text:#B83A17;--on-accent:#17110E;
+  --green:#2F7A48;--amber:#8A5A08;--amber-text:#7A4F06;
+  --panel-bg:rgba(250,248,244,0.86);--toast-bg:rgba(255,253,250,0.97);--input-bg:rgba(255,255,255,0.75);
+  --shadow:rgba(40,30,20,0.16);--knob:#FFFFFF;
+  --mark-page:#17110E;
+}
+:root{
+  --line:rgba(var(--ov),0.07);--line-2:rgba(var(--ov),0.08);
+  --font:"Segoe UI Variable Text","Segoe UI Variable",system-ui,-apple-system,"Segoe UI","Yu Gothic UI","Malgun Gothic","Microsoft YaHei UI",sans-serif;
+  --font-display:"Segoe UI Variable Display","Segoe UI Variable",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --ease-out:cubic-bezier(0.23,1,0.32,1);
+  --ease-drawer:cubic-bezier(0.32,0.72,0,1);
+}
+*{box-sizing:border-box;font-family:var(--font)}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);overflow:hidden}
+body{-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none}
+input,textarea{user-select:text;-webkit-user-select:text}
+a{color:var(--accent-text)}a:hover{color:var(--accent-hover)}
+button{font:inherit;cursor:pointer;border:0;background:none;color:inherit;padding:0}
+button:focus-visible,label:focus-within{outline:none}
+button:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+.display{font-family:var(--font-display)}
+svg{display:block}
+
+/* ---------- structure ---------- */
+.app{position:relative;height:100%;overflow:hidden}
+.stage{height:100%;display:flex;flex-direction:column;transform-origin:left center;
+  transition:opacity 300ms var(--ease-drawer),transform 300ms var(--ease-drawer)}
+.app.panel-open .stage{opacity:.5;transform:scale(0.985)}
+.titlebar{display:flex;align-items:center;gap:12px;padding:0 18px;height:44px;flex:none;
+  background:rgba(var(--ov),0.03);backdrop-filter:blur(20px) saturate(180%);border-bottom:1px solid var(--line)}
+.titlebar .brand{font-size:12.5px;font-weight:600;letter-spacing:0.03em}
+.titlebar .meta{font-size:12.5px;color:var(--muted)}
+.icon-btn{width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--muted);
+  transition:background 140ms ease-out,color 140ms ease-out}
+.icon-btn:hover{background:rgba(var(--ov),0.06);color:var(--fg)}
+.spacer{flex-grow:1}
+#screen{flex-grow:1;min-height:0;display:flex;flex-direction:column}
+.body{padding:26px 32px 0;display:flex;flex-direction:column;gap:20px;flex-grow:1;min-height:0}
+.list{flex-grow:1;overflow-y:auto;min-height:0;display:flex;flex-direction:column;gap:2px;margin:0 -12px;padding-bottom:26px}
+.fade{height:26px;margin-top:-26px;background:linear-gradient(to top,var(--bg),rgba(var(--bg-rgb),0));pointer-events:none;flex:none;position:relative;z-index:1}
+.actionbar{display:flex;align-items:center;gap:16px;padding:14px 32px;flex:none;
+  background:rgba(var(--ov),0.035);backdrop-filter:blur(24px) saturate(180%);border-top:1px solid var(--line-2);flex-wrap:wrap}
+.actionbar .meta{font-size:13px;color:var(--muted)}
+.list::-webkit-scrollbar,.panel-body::-webkit-scrollbar{width:10px}
+.list::-webkit-scrollbar-thumb,.panel-body::-webkit-scrollbar-thumb{background:rgba(var(--ov),0.10);border-radius:999px;border:3px solid transparent;background-clip:padding-box}
+.list::-webkit-scrollbar-thumb:hover,.panel-body::-webkit-scrollbar-thumb:hover{background-color:rgba(var(--ov),0.18)}
+.list::-webkit-scrollbar-track,.panel-body::-webkit-scrollbar-track{background:transparent}
+.overline{font-size:11.5px;color:var(--muted);letter-spacing:0.04em;text-transform:uppercase}
+
+/* ---------- boutons ---------- */
+.cta{display:flex;align-items:center;gap:9px;padding:10px 18px;border-radius:10px;font-size:14px;font-weight:600;letter-spacing:-0.005em;
+  background:var(--accent);color:var(--on-accent);transition:transform 110ms ease-out,background 140ms ease-out}
+.cta:hover{background:var(--accent-hover)}
+.cta:active{transform:scale(0.985)}
+.cta[disabled]{background:rgba(var(--ov),0.07);color:var(--faint);cursor:default;transform:none}
+.cta .kbd{font-size:11.5px;opacity:.5;font-weight:600}
+.btn{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:550;padding:9px 15px;border-radius:9px;
+  background:rgba(var(--ov),0.06);transition:background 140ms ease-out,transform 110ms ease-out;flex:none}
+.btn:hover{background:rgba(var(--ov),0.09)}
+.btn:active{transform:scale(0.985)}
+.btn.ghost{background:none;color:var(--muted);font-weight:400}
+.btn.ghost:hover{background:rgba(var(--ov),0.06);color:var(--fg)}
+.btn.warn{background:rgba(217,163,60,0.24);color:var(--fg)}
+
+/* ---------- dépôt ---------- */
+.drop-wrap{flex-grow:1;display:flex;align-items:center;justify-content:center;padding:40px 48px;min-height:0;overflow:auto}
+.zone{width:100%;max-width:660px;border:1px dashed rgba(var(--ov),0.13);border-radius:16px;background:rgba(var(--ov),0.022);
+  padding:44px 40px;display:flex;flex-direction:column;align-items:center;gap:22px;text-align:center;
+  transition:border-color 160ms ease-out,background 160ms ease-out}
+.zone:hover{border-color:rgba(var(--ov),0.20);background:rgba(var(--ov),0.035)}
+.zone.drag{border-color:var(--accent);border-style:solid;background:rgba(232,80,44,0.06)}
+.stack{position:relative;width:76px;height:62px;flex:none}
+.stack .back{position:absolute;left:8px;top:0;width:44px;height:58px;border-radius:5px;background:rgba(var(--ov),0.06);border:1px solid rgba(var(--ov),0.10);transform:rotate(-7deg);transition:transform 300ms var(--ease-out)}
+.stack .front{position:absolute;left:18px;top:2px;width:44px;height:58px;border-radius:5px;background:rgba(var(--ov),0.08);border:1px solid rgba(var(--ov),0.12);border-left:2.5px solid var(--accent);transition:transform 300ms var(--ease-out)}
+.zone.drag .stack .back{transform:rotate(-12deg) translateX(-4px)}
+.zone.drag .stack .front{transform:translateY(-4px)}
+.structure{width:100%;max-width:400px;padding:16px 18px;border-radius:11px;background:rgba(var(--ov),0.035);border:1px solid var(--line);text-align:left}
+.structure .lines{font-size:13px;line-height:1.85}
+.pill{font-size:12px;color:var(--fg);padding:3px 9px;border-radius:999px;background:rgba(var(--ov),0.06);border:1px solid var(--line)}
+
+/* ---------- file d'attente ---------- */
+.head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap;flex:none}
+h1{margin:0}
+.chip{display:flex;align-items:center;gap:8px;padding:7px 11px;border-radius:8px;border:1px solid rgba(var(--ov),0.12);background:rgba(var(--ov),0.045);
+  transition:border-color 140ms ease-out;max-width:340px;min-width:0}
+.chip:hover{border-color:rgba(var(--ov),0.22)}
+.chip .dim{font-size:13px;color:var(--muted);white-space:nowrap}
+.chip .strong{font-size:13px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seg{display:flex;gap:3px;padding:3px;border-radius:9px;background:rgba(var(--ov),0.055);border:1px solid var(--line-2)}
+.seg button{padding:6px 16px;border-radius:7px;font-size:13px;font-weight:600;letter-spacing:0.01em;color:var(--muted);transition:background 140ms ease-out,color 140ms ease-out}
+.seg button:hover{color:var(--fg)}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+.seg.wide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.seg.wide button{display:flex;align-items:center;justify-content:center;gap:7px;padding:7px 8px;font-weight:550}
+.mark{flex:none}
+.row{display:flex;align-items:center;gap:14px;padding:10px 12px;border-radius:10px;cursor:pointer;transition:background 140ms ease-out}
+.row:hover{background:rgba(var(--ov),0.055)}
+.row:active{background:rgba(var(--ov),0.085)}
+.row input[type=checkbox]{width:17px;height:17px;cursor:pointer;margin:0;flex:none;accent-color:var(--accent)}
+.row input[type=checkbox]:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+.book{border-radius:4px;background:rgba(var(--ov),0.07);border:1px solid rgba(var(--ov),0.09);border-left:2.5px solid rgba(var(--ov),0.10);
+  display:flex;align-items:center;justify-content:center;flex:none;transition:border-color 140ms ease-out}
+.book span{font-weight:600;color:var(--faint);letter-spacing:-0.02em}
+.book.lg{width:40px;height:55px}.book.lg span{font-size:14px}
+.book.sm{width:34px;height:47px;background:rgba(var(--ov),0.06)}.book.sm span{font-size:12.5px}
+.title{font-size:14.5px;font-weight:550;letter-spacing:-0.008em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{font-size:12.5px;color:var(--muted)}
+.badge{font-size:12px;color:var(--amber);padding:3px 8px;border-radius:999px;background:rgba(217,163,60,0.13);flex:none}
+.empty{margin:auto;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;color:var(--muted);font-size:14px;padding:40px 12px}
+
+/* ---------- conversion ---------- */
+.bar{height:4px;border-radius:999px;background:rgba(var(--ov),0.08);overflow:hidden;flex:none}
+.bar > div{height:100%;background:var(--accent);border-radius:999px;transition:width 250ms ease-out}
+.bar.thin{height:3px;flex-grow:1;background:rgba(var(--ov),0.09)}
+.vrow{display:flex;align-items:center;gap:14px;padding:11px 12px;border-radius:10px}
+.vrow.active{background:rgba(var(--ov),0.05)}
+.state{width:18px;height:18px;flex:none;display:flex;align-items:center;justify-content:center}
+.dot{width:9px;height:9px;border-radius:999px;background:var(--accent)}
+.ring{width:7px;height:7px;border-radius:999px;border:1.5px solid rgba(var(--ov),0.18)}
+.paused .dot{background:var(--muted)}
+
+/* ---------- terminé ---------- */
+.banner{display:flex;align-items:center;gap:14px;padding:12px 16px;border-radius:11px;background:rgba(217,163,60,0.10);border:1px solid rgba(217,163,60,0.24);flex:none;flex-wrap:wrap}
+.drow{display:flex;flex-direction:column;padding:11px 12px;border-radius:10px;gap:9px;transition:background 140ms ease-out}
+.drow:hover{background:rgba(var(--ov),0.045)}
+.issues{margin-left:64px;padding:10px 13px;border-radius:9px;background:rgba(var(--ov),0.035);border-left:2px solid rgba(217,163,60,0.45);display:flex;flex-direction:column;gap:7px}
+.issue{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.issue .f{font-size:12.5px;font-weight:600;color:var(--amber-text)}
+.issue .w{font-size:12.5px;color:var(--muted);min-width:0}
+.issue button{font-size:12px;color:var(--muted);padding:4px 9px;border-radius:7px;transition:background 140ms ease-out}
+.issue button:hover{background:rgba(var(--ov),0.06);color:var(--fg)}
+
+/* ---------- réglages ---------- */
+.scrim{position:absolute;inset:0;display:none}
+.app.panel-open .scrim{display:block}
+.panel{position:absolute;top:0;right:0;bottom:0;width:404px;max-width:100%;background:var(--panel-bg);backdrop-filter:blur(40px) saturate(170%);
+  border-left:1px solid rgba(var(--ov),0.10);box-shadow:-24px 0 60px var(--shadow);display:flex;flex-direction:column;
+  transform:translateX(100%);visibility:hidden;transition:transform 300ms var(--ease-drawer),visibility 0s linear 300ms}
+.app.panel-open .panel{transform:none;visibility:visible;transition:transform 300ms var(--ease-drawer),visibility 0s}
+.panel-head{display:flex;align-items:center;gap:10px;padding:0 16px 0 20px;height:44px;flex:none;border-bottom:1px solid var(--line-2)}
+.panel-body{flex-grow:1;overflow-y:auto;min-height:0;padding:20px;display:flex;flex-direction:column;gap:26px}
+.group{display:flex;flex-direction:column;gap:10px}
+.group > .overline{font-weight:600;letter-spacing:0.05em}
+.card{display:flex;flex-direction:column;gap:9px;padding:13px 14px;border-radius:10px;background:rgba(var(--ov),0.045)}
+.card .lbl{font-size:13.5px;font-weight:550}
+.card .val{font-size:14px;font-weight:650;color:var(--accent-text);letter-spacing:-0.02em}
+.hint{margin:0;font-size:12px;color:var(--muted);line-height:1.5}
+.out-path{font-size:12.5px;font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;overflow-wrap:anywhere;line-height:1.45}
+input[type=range]{width:100%;height:4px;margin:0;cursor:pointer;accent-color:var(--accent)}
+.opt{display:flex;align-items:flex-start;gap:14px;padding:11px 14px;border-radius:10px;cursor:pointer;position:relative;transition:background 140ms ease-out}
+.opt:hover{background:rgba(var(--ov),0.035)}
+.opt .t{font-size:13.5px;font-weight:550;letter-spacing:-0.005em}
+.opt .d{font-size:12px;color:var(--muted);line-height:1.5}
+.sw{position:absolute;opacity:0;width:40px;height:22px;margin:0;right:14px;top:11px;cursor:pointer}
+.tr{width:40px;height:22px;border-radius:999px;background:rgba(var(--ov),0.15);position:relative;transition:background 180ms ease-out;flex:none}
+.tr:after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:999px;background:var(--knob);box-shadow:0 1px 2px rgba(0,0,0,0.18);transition:transform 240ms var(--ease-drawer)}
+.sw:checked + .tr{background:var(--accent)}
+.sw:checked + .tr:after{transform:translateX(18px)}
+.sw:focus-visible + .tr{outline:2px solid var(--fg);outline-offset:3px}
+.text{width:100%;padding:8px 11px;border-radius:8px;border:1px solid rgba(var(--ov),0.14);background:var(--input-bg);color:var(--fg);font-size:13px;font-family:ui-monospace,"Cascadia Mono",Consolas,monospace}
+.text:focus{outline:none;border-color:var(--accent)}
+.panel-foot{padding:13px 20px;flex:none;border-top:1px solid var(--line-2);display:flex;align-items:center;gap:12px}
+
+/* ---------- divers ---------- */
+.toast{position:absolute;left:50%;bottom:84px;transform:translate(-50%,8px);opacity:0;pointer-events:none;
+  padding:9px 14px;border-radius:9px;background:var(--toast-bg);border:1px solid rgba(var(--ov),0.10);font-size:13px;
+  transition:opacity 200ms ease-out,transform 200ms ease-out;max-width:80%}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.screen-in{animation:screenIn 200ms ease-out}
+@keyframes screenIn{from{opacity:0}to{opacity:1}}
+/* ---------- langues, mises à jour, réinitialisation ---------- */
+[hidden]{display:none !important}
+/* miniatures de la première page */
+.book{position:relative;overflow:hidden}
+.book.has-cover{background-size:cover;background-position:center top;background-repeat:no-repeat}
+.book.has-cover .num{position:absolute;left:2px;bottom:2px;font-size:9.5px;line-height:1;padding:2px 3px;border-radius:3px;
+  background:rgba(0,0,0,0.62);color:#fff;letter-spacing:0}
+.cover-lg{width:92px;height:130px;border-radius:6px;flex:none;background-color:rgba(var(--ov),0.06);
+  background-size:cover;background-position:center top;background-repeat:no-repeat;
+  border:1px solid rgba(var(--ov),0.10);border-left:3px solid var(--accent);box-shadow:0 10px 28px var(--shadow)}
+.cover-lg.swap{animation:coverIn 220ms ease-out}
+@keyframes coverIn{from{opacity:.25}to{opacity:1}}
+@media (prefers-reduced-motion: reduce){.cover-lg.swap{animation:none}}
+:lang(ko){word-break:keep-all}
+.opt-text{flex-grow:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.langs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.lang{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:9px;background:rgba(var(--ov),0.045);
+  border:1px solid transparent;text-align:left;font-size:13px;min-width:0;transition:background 140ms ease-out,border-color 140ms ease-out}
+.lang:hover{background:rgba(var(--ov),0.075)}
+.lang[aria-pressed="true"]{border-color:var(--accent);background:rgba(232,80,44,0.10)}
+.lang .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.lang[data-lang="auto"]{grid-column:1 / -1}
+.flag{width:22px;height:15px;border-radius:3px;flex:none;overflow:hidden;box-shadow:0 0 0 1px rgba(var(--ov),0.16)}
+.badge-dot{position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:999px;background:var(--accent);box-shadow:0 0 0 2px var(--bg)}
+.icon-btn{position:relative}
+.icon-btn.armed,.icon-btn.armed:hover{background:var(--accent);color:var(--on-accent)}
+.link{font-size:12.5px;color:var(--accent-text);text-decoration:underline;text-underline-offset:2px;align-self:flex-start}
+.link:hover{color:var(--accent-hover)}
+.btn[disabled]{opacity:.55;cursor:default;transform:none}
+.btn.primary{background:var(--accent);color:var(--on-accent)}
+.btn.primary:hover{background:var(--accent-hover)}
+.btn.danger{color:var(--accent-text);background:rgba(232,80,44,0.10);font-size:13px;padding:8px 13px}
+.btn.danger:hover{background:rgba(232,80,44,0.16)}
+.btn.danger.armed{background:var(--accent);color:var(--on-accent)}
+@media (prefers-reduced-motion: reduce){
+  .stage,.panel,.app.panel-open .panel{transition:opacity 200ms ease-out,visibility 0s linear 200ms}
+  .app.panel-open .panel{transition:opacity 200ms ease-out}
+  .panel{transform:none;opacity:0}
+  .app.panel-open .panel{opacity:1}
+  .app.panel-open .stage{transform:none}
+  .stack .back,.stack .front{transition:none}
+}
+@media (max-width: 720px){
+  .body{padding:20px 18px 0}
+  .actionbar{padding:12px 18px}
+  .head{align-items:flex-start}
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="stage" id="stage">
+    <header class="titlebar">
+      <!-- Marque simplifiée (deux blocs) : sous 32 px, l'éventail de feuilles tombe. -->
+      <svg class="mark" width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+        <rect x="10" y="9" width="8" height="30" rx="2.4" fill="var(--accent)"/>
+        <rect x="21" y="9" width="17" height="30" rx="2.4" fill="var(--mark-page)"/>
+      </svg>
+      <span class="brand">Reliure</span>
+      <span class="meta num" id="hmeta"></span>
+      <span class="spacer"></span>
+      <button class="icon-btn" id="btnHome" data-act="home" hidden>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>
+      </button>
+      <button class="icon-btn" id="btnSettings" data-act="openPanel" data-i18n-aria="app.settings" data-i18n-title="app.settings">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span class="badge-dot" id="updDot" hidden></span>
+      </button>
+    </header>
+    <main id="screen"></main>
+  </div>
+
+  <div class="scrim" data-act="closePanel"></div>
+
+  <aside class="panel" id="panel" data-i18n-aria="app.settings" aria-hidden="true">
+    <div class="panel-head">
+      <span style="font-size:13.5px;font-weight:600;letter-spacing:-0.005em" data-i18n="app.settings"></span>
+      <span class="spacer"></span>
+      <button class="icon-btn" id="btnClose" data-act="closePanel" data-i18n-aria="app.closeSettings" style="width:28px;height:28px">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="panel-body">
+      <div class="group">
+        <span class="overline" id="lblTheme" data-i18n="set.appearance"></span>
+        <div class="card">
+          <div class="seg wide" role="group" aria-labelledby="lblTheme">
+            <button data-act="theme" data-theme-opt="system" aria-pressed="false">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16.5V20"/></svg>
+              <span data-i18n="set.system"></span>
+            </button>
+            <button data-act="theme" data-theme-opt="light" aria-pressed="false">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4"/></svg>
+              <span data-i18n="set.light"></span>
+            </button>
+            <button data-act="theme" data-theme-opt="dark" aria-pressed="false">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+              <span data-i18n="set.dark"></span>
+            </button>
+          </div>
+          <p class="hint" id="hintTheme"></p>
+        </div>
+      </div>
+
+      <div class="group">
+        <span class="overline" id="lblLang" data-i18n="set.language"></span>
+        <div class="langs" role="group" aria-labelledby="lblLang" id="langList"></div>
+        <p class="hint" id="hintLang"></p>
+      </div>
+
+      <div class="group">
+        <span class="overline" data-i18n="set.images"></span>
+        <div class="card">
+          <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px">
+            <label for="setQuality" class="lbl" data-i18n="set.quality"></label>
+            <span class="val num" id="valQuality"></span>
+          </div>
+          <input id="setQuality" type="range" min="60" max="100" step="1">
+          <p class="hint" data-i18n="set.qualityHint"></p>
+        </div>
+        <label class="opt">
+          <div class="opt-text"><span class="t" data-i18n="set.copyJpeg"></span><span class="d" data-i18n="set.copyJpegD"></span></div>
+          <input class="sw" type="checkbox" data-set="copyJpeg"><span class="tr"></span>
+        </label>
+        <label class="opt">
+          <div class="opt-text"><span class="t" data-i18n="set.keepJxl"></span><span class="d" data-i18n="set.keepJxlD"></span></div>
+          <input class="sw" type="checkbox" data-set="keepJxl"><span class="tr"></span>
+        </label>
+        <label class="opt">
+          <div class="opt-text"><span class="t" data-i18n="set.capWidth"></span><span class="d" data-i18n="set.capWidthD"></span></div>
+          <input class="sw" type="checkbox" data-set="capWidth"><span class="tr"></span>
+        </label>
+      </div>
+
+      <div class="group">
+        <span class="overline" data-i18n="set.run"></span>
+        <div class="card">
+          <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px">
+            <label for="setParallel" class="lbl" data-i18n="set.parallel"></label>
+            <span class="val num" id="valParallel"></span>
+          </div>
+          <input id="setParallel" type="range" min="1" max="8" step="1">
+          <p class="hint num" id="hintParallel"></p>
+        </div>
+        <label class="opt">
+          <div class="opt-text"><span class="t" data-i18n="set.verify"></span><span class="d" data-i18n="set.verifyD"></span></div>
+          <input class="sw" type="checkbox" data-set="verify"><span class="tr"></span>
+        </label>
+        <label class="opt">
+          <div class="opt-text"><span class="t" data-i18n="set.continue"></span><span class="d" data-i18n="set.continueD"></span></div>
+          <input class="sw" type="checkbox" data-set="continueOnError"><span class="tr"></span>
+        </label>
+      </div>
+
+      <div class="group">
+        <span class="overline" data-i18n="set.output"></span>
+        <div class="card">
+          <span class="lbl" data-i18n="queue.output"></span>
+          <span class="out-path" id="setOutputPath"></span>
+          <p class="hint" id="hintOutput"></p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn" data-act="pickOutput" style="font-size:13px;padding:8px 13px" data-i18n="set.outputChange"></button>
+            <button class="btn ghost" id="btnResetOutput" data-act="resetOutput" style="font-size:13px;padding:8px 13px" data-i18n="set.outputReset" hidden></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <span class="overline" data-i18n="set.naming"></span>
+        <div class="card">
+          <label for="setTemplate" class="lbl" data-i18n="set.template"></label>
+          <input id="setTemplate" class="text" type="text" spellcheck="false" autocomplete="off">
+          <p class="hint" id="hintTemplate"></p>
+        </div>
+      </div>
+
+      <div class="group">
+        <span class="overline" data-i18n="set.updates"></span>
+        <div class="card">
+          <div style="display:flex;align-items:center;gap:12px">
+            <div style="flex-grow:1;min-width:0;display:flex;flex-direction:column;gap:3px">
+              <span class="lbl num" id="updVersion"></span>
+              <span class="hint" id="updStatus" role="status" aria-live="polite"></span>
+            </div>
+            <button class="btn" id="btnUpdate" data-act="checkUpdate" style="font-size:13px;padding:8px 13px"></button>
+          </div>
+          <div class="bar thin" id="updBar" hidden style="flex:none"><div id="updBarFill" style="width:0%"></div></div>
+          <button class="link" id="updNotes" data-act="openNotes" hidden data-i18n="set.notes"></button>
+        </div>
+        <label class="opt">
+          <div class="opt-text"><span class="t" data-i18n="set.autoCheck"></span><span class="d" data-i18n="set.autoCheckD"></span></div>
+          <input class="sw" type="checkbox" data-set="checkUpdates"><span class="tr"></span>
+        </label>
+      </div>
+
+      <div class="group">
+        <span class="overline" data-i18n="set.reset"></span>
+        <div class="card">
+          <p class="hint" data-i18n="set.resetAllD"></p>
+          <button class="btn danger" id="btnResetAll" data-act="resetAll" style="align-self:flex-start"></button>
+        </div>
+      </div>
+    </div>
+    <div class="panel-foot">
+      <span style="font-size:12px;color:var(--muted);line-height:1.4" data-i18n="set.applied"></span>
+      <span class="spacer"></span>
+      <button class="btn ghost" data-act="resetSettings" style="font-size:12.5px;padding:6px 11px;border-radius:8px" data-i18n="set.defaults"></button>
+    </div>
+  </aside>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<script>/*__I18N__*/</script>
+<script>
+(() => {
+"use strict";
+
+// ------------------------------------------------------------------ état
+const S = {
+  screen: null,          // 'depot' | 'queue' | 'run' | 'done'
+  settings: null,
+  cores: 1,
+  paths: null,           // { source:{parent,name,full}, output:{parent,name,full} }
+  volumes: null,         // null = analyse en cours
+  off: new Set(),        // indices décochés
+  run: null,             // { vols:[{title,pages}], snap }
+  report: null,
+  drag: false,
+  panel: false,
+  preview: "",
+  cancelArmed: false,
+  resetArmed: false,
+  homeArmed: false,      // bouton Accueil armé pendant une reliure
+  homeAfterCancel: false, // annulation demandée par le bouton Accueil
+
+  lang: "fr",
+  look: "dark",
+  update: { state: "idle", configured: false, current: "" },
+  thumbClass: {},        // clé de volume → classe CSS portant sa miniature
+};
+
+// Les miniatures sont des règles CSS (une classe par volume) : les listes redessinées
+// plusieurs fois par seconde ne recréent pas les images.
+const thumbSheet = (() => { const el = document.createElement("style"); document.head.appendChild(el); return el.sheet; })();
+let thumbCount = 0;
+
+function addThumb(key, src) {
+  if (!key || S.thumbClass[key]) return;
+  const cls = "cv" + (++thumbCount);
+  // Classe doublée : plus spécifique que `.book.sm`, qui fixe aussi un fond.
+  thumbSheet.insertRule(`.${cls}.${cls}{background-image:url("${src}")}`, thumbSheet.cssRules.length);
+  S.thumbClass[key] = cls;
+  document.querySelectorAll(".book[data-key]").forEach((el) => {
+    if (el.dataset.key === key) el.classList.add("has-cover", cls);
+  });
+  updateCover();
+}
+
+/** Vignette d'un volume : sa première page si elle est prête, sinon son numéro. */
+function book(size, i, key, style) {
+  const cls = key && S.thumbClass[key];
+  return `<div class="book ${size}${cls ? " has-cover " + cls : ""}" data-key="${esc(key || "")}" style="${style}"><span class="num">${pad2(i)}</span></div>`;
+}
+
+/** Grande première page du volume en cours, sur l'écran de reliure. */
+function updateCover() {
+  const el = document.getElementById("runCover");
+  if (!el || !S.run) return;
+  const snap = S.run.snap;
+  if (snap && snap.current && snap.current.index != null) S.run.coverIndex = snap.current.index;
+  const i = S.run.coverIndex || 0;
+  const v = S.run.vols[i];
+  if (!v) return;
+  const cls = S.thumbClass[v.key] || "";
+  const want = "cover-lg" + (cls ? " " + cls : "");
+  if (el.dataset.cls !== want) {
+    el.dataset.cls = want;
+    el.className = want + " swap";
+  }
+  el.setAttribute("aria-label", t("run.cover", { vol: v.title }));
+}
+
+const send = (cmd, data) => window.ipc.postMessage(JSON.stringify(Object.assign({ cmd }, data || {})));
+const $ = (id) => document.getElementById(id);
+
+// ------------------------------------------------------------------ langue
+const SUPPORTED = window.LANGS.map((l) => l.code);
+
+function detectLang() {
+  for (const raw of navigator.languages || [navigator.language || "en"]) {
+    const l = raw.toLowerCase();
+    if (l.startsWith("pt")) return "pt-BR";
+    if (l.startsWith("in")) return "id";            // ancien code de l'indonésien
+    const base = l.split("-")[0];
+    if (SUPPORTED.includes(base)) return base;
+  }
+  return "en";
+}
+
+function resolveLang() {
+  const pref = (S.settings && S.settings.language) || "auto";
+  return pref === "auto" || !SUPPORTED.includes(pref) ? detectLang() : pref;
+}
+
+const locale = () => (S.lang === "zh" ? "zh-CN" : S.lang);
+let plurals = new Intl.PluralRules("fr");
+
+/** Traduit `key`, choisit le pluriel d'après `vars.n`, remplace les {variables}. */
+function t(key, vars) {
+  const dict = window.I18N[S.lang] || window.I18N.en;
+  let e = dict[key];
+  if (e === undefined) e = window.I18N.en[key];
+  if (e === undefined) e = window.I18N.fr[key];
+  if (e === undefined) return key;
+  if (typeof e === "object") e = e[plurals.select(Number(vars && vars.n) || 0)] || e.other;
+  return e.replace(/\{(\w+)\}/g, (m, k) => {
+    if (!vars || vars[k] === undefined) return m;
+    return typeof vars[k] === "number" ? nf(vars[k]) : vars[k];
+  });
+}
+
+function applyLang() {
+  S.lang = resolveLang();
+  plurals = new Intl.PluralRules(locale());
+  document.documentElement.lang = S.lang;
+  document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-aria]").forEach((el) => el.setAttribute("aria-label", t(el.dataset.i18nAria)));
+  document.querySelectorAll("[data-i18n-title]").forEach((el) => el.setAttribute("title", t(el.dataset.i18nTitle)));
+}
+
+// ------------------------------------------------------------------ format
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const nf = (n) => Number(n).toLocaleString(locale());
+const dec = (n, d) => new Intl.NumberFormat(locale(), { minimumFractionDigits: d, maximumFractionDigits: d }).format(n);
+const size = (b) => {
+  if (b >= 1073741824) return dec(b / 1073741824, 1) + " " + t("unit.GB");
+  if (b >= 1048576) return nf(Math.round(b / 1048576)) + " " + t("unit.MB");
+  if (b >= 1024) return nf(Math.round(b / 1024)) + " " + t("unit.KB");
+  return nf(b) + " " + t("unit.B");
+};
+const dur = (s) => {
+  s = Math.max(0, Math.round(s));
+  if (s < 60) return t("dur.s", { s: String(s) });
+  if (s < 3600) return t("dur.ms", { m: String(Math.floor(s / 60)), s: String(s % 60).padStart(2, "0") });
+  return t("dur.hm", { h: String(Math.floor(s / 3600)), m: String(Math.floor((s % 3600) / 60)).padStart(2, "0") });
+};
+const pct = (n) => t("unit.pct", { n: String(n) });
+const pad2 = (i) => String(i + 1).padStart(2, "0");
+const fmtLabel = () => (S.settings && S.settings.format === "pdf" ? "PDF" : "CBZ");
+const vols = (n) => t("n.volumes", { n });
+const pages = (n) => t("n.pages", { n });
+
+/** Messages du moteur (en français) → langue de l'interface. */
+function trWhy(why) {
+  const w = String(why || "");
+  if (w === "fichier de 0 octet") return t("why.zero");
+  if (w.startsWith("en-tête")) return t("why.header");
+  if (w.startsWith("image illisible")) return t("why.unreadable") + w.slice("image illisible".length);
+  if (w.startsWith("lecture impossible")) return t("why.read");
+  return w;
+}
+
+// ------------------------------------------------------------------ icônes
+const I = {
+  folder: (c, sw) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${c || "currentColor"}" stroke-width="${sw || 1.7}" stroke-linecap="round" aria-hidden="true"><path d="M3 7.5a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,
+  arrow: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--faint)" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 12h13M13 7l5 5-5 5"/></svg>`,
+  check: (c) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M4.5 12.5l5 5 10-11"/></svg>`,
+  cross: (c) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.1" stroke-linecap="round" aria-hidden="true" style="flex:none"><path d="M7 7l10 10M17 7L7 17"/></svg>`,
+  pause: `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>`,
+  play: `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L8.5 4.64A1 1 0 0 0 7 5.5z"/></svg>`,
+  info: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--amber)" stroke-width="1.9" stroke-linecap="round" aria-hidden="true" style="flex:none"><path d="M12 8.5v5M12 17h.01"/><circle cx="12" cy="12" r="9"/></svg>`,
+  archive: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="5" rx="1.2"/><path d="M5 9v9.5a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4"/></svg>`,
+  monitor: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16.5V20"/></svg>`,
+};
+
+// ------------------------------------------------------------------ drapeaux (SVG : Windows n'affiche pas les émojis de drapeaux)
+function starPts(cx, cy, r, rot) {
+  const p = [];
+  for (let i = 0; i < 10; i++) {
+    const a = ((rot || 0) - 90 + i * 36) * Math.PI / 180, rr = i % 2 ? r * 0.382 : r;
+    p.push((cx + rr * Math.cos(a)).toFixed(2) + "," + (cy + rr * Math.sin(a)).toFixed(2));
+  }
+  return p.join(" ");
+}
+
+const FLAGS = {
+  fr: `<rect width="10" height="20" fill="#002654"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#ED2939"/>`,
+  it: `<rect width="10" height="20" fill="#009246"/><rect x="10" width="10" height="20" fill="#fff"/><rect x="20" width="10" height="20" fill="#CE2B37"/>`,
+  de: `<rect width="30" height="6.67" fill="#000"/><rect y="6.67" width="30" height="6.67" fill="#DD0000"/><rect y="13.33" width="30" height="6.67" fill="#FFCE00"/>`,
+  es: `<rect width="30" height="20" fill="#AA151B"/><rect y="5" width="30" height="10" fill="#F1BF00"/>`,
+  id: `<rect width="30" height="10" fill="#CE1126"/><rect y="10" width="30" height="10" fill="#fff"/>`,
+  jp: `<rect width="30" height="20" fill="#fff"/><circle cx="15" cy="10" r="6" fill="#BC002D"/>`,
+  br: `<rect width="30" height="20" fill="#009C3B"/><polygon points="15,2.5 27.5,10 15,17.5 2.5,10" fill="#FFDF00"/><circle cx="15" cy="10" r="4.3" fill="#002776"/><path d="M10.9 9.2a10 10 0 0 1 8.3 1.6" stroke="#fff" stroke-width="0.8" fill="none"/>`,
+  cn: `<rect width="30" height="20" fill="#DE2910"/><polygon points="${starPts(5, 5, 3)}" fill="#FFDE00"/>`
+    + [[10, 2, 23], [12, 4, 45], [12, 7, 70], [10, 9, 20]].map(([x, y, r]) => `<polygon points="${starPts(x, y, 1, r)}" fill="#FFDE00"/>`).join(""),
+  us: (() => {
+    let s = `<rect width="30" height="20" fill="#fff"/>`;
+    for (let i = 0; i < 13; i += 2) s += `<rect y="${(i * 20 / 13).toFixed(2)}" width="30" height="${(20 / 13).toFixed(2)}" fill="#B22234"/>`;
+    s += `<rect width="12" height="10.77" fill="#3C3B6E"/>`;
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) s += `<circle cx="${1.4 + c * 2.3}" cy="${1.5 + r * 2.6}" r="0.45" fill="#fff"/>`;
+    return s;
+  })(),
+  kr: (() => {
+    const bars = (rot) => `<g transform="translate(15 10) rotate(${rot}) translate(0 -7.6)">`
+      + [-1, 0, 1].map((k) => `<rect x="-2.2" y="${(k * 1 - 0.32).toFixed(2)}" width="4.4" height="0.64" fill="#000"/>`).join("") + `</g>`;
+    return `<rect width="30" height="20" fill="#fff"/>`
+      + `<g transform="translate(15 10) rotate(-33.69)"><circle r="4.6" fill="#0047A0"/><path d="M-4.6 0a4.6 4.6 0 0 1 9.2 0z" fill="#CD2E3A"/>`
+      + `<circle cx="-2.3" r="2.3" fill="#CD2E3A"/><circle cx="2.3" r="2.3" fill="#0047A0"/></g>`
+      + bars(-56.31) + bars(56.31) + bars(123.69) + bars(-123.69);
+  })(),
+};
+const flag = (country) => `<svg class="flag" viewBox="0 0 30 20" aria-hidden="true">${FLAGS[country] || ""}</svg>`;
+
+// ------------------------------------------------------------------ écrans
+const screenEl = $("screen");
+
+function setScreen(name) {
+  const changed = S.screen !== name;
+  S.screen = name;
+  S.cancelArmed = false;
+  S.homeArmed = false;
+  render(changed);
+}
+
+function render(animate) {
+  const html = { depot: depotHtml, queue: queueHtml, run: runHtml, done: doneHtml }[S.screen];
+  if (!html) return;
+  screenEl.innerHTML = html();
+  if (animate) {
+    screenEl.classList.remove("screen-in");
+    void screenEl.offsetWidth;
+    screenEl.classList.add("screen-in");
+  }
+  if (S.screen === "run") updateRun();
+  updateHeader();
+}
+
+function updateHeader() {
+  let m = "";
+  if (S.screen === "depot") m = t("meta.empty");
+  else if (S.screen === "queue") m = S.volumes ? vols(S.volumes.length) + " · " + pages(S.volumes.reduce((s, v) => s + v.pages, 0)) : t("meta.scanning");
+  else if (S.screen === "run" && S.run) m = t("meta.run", { done: (S.run.snap ? S.run.snap.volsDone : 0), vols: vols(S.run.vols.length) });
+  else if (S.screen === "done" && S.report) m = S.report.cancelled ? t("meta.cancelled") : t("meta.done");
+  $("hmeta").textContent = m ? "· " + m : "";
+  fillHome();
+}
+
+// Bouton Accueil : absent de l'accueil ; pendant une reliure, un premier clic l'arme.
+function fillHome() {
+  const b = $("btnHome");
+  b.hidden = !S.screen || S.screen === "depot";
+  const label = S.homeArmed ? t("app.homeConfirm") : t("app.home");
+  b.setAttribute("aria-label", label);
+  b.title = label;
+  b.classList.toggle("armed", S.homeArmed);
+}
+
+function goHome() {
+  S.homeAfterCancel = false;
+  S.volumes = null; S.off = new Set(); S.report = null;
+  send("newQueue");
+  setScreen("depot");
+}
+
+// ---------- 1 · dépôt
+function depotHtml() {
+  const ext = S.settings && S.settings.format === "pdf" ? "pdf" : "cbz";
+  const formats = ["WebP", "PNG", "JPEG", "TIFF", "JPEG XL"];
+  return `
+  <div class="drop-wrap">
+    <div class="zone ${S.drag ? "drag" : ""}" id="zone">
+      <div class="stack" aria-hidden="true"><div class="back"></div><div class="front"></div></div>
+      <div style="display:flex;flex-direction:column;gap:9px;align-items:center">
+        <h1 class="display" style="font-size:25px;font-weight:650;letter-spacing:-0.022em;line-height:1.15">${esc(t("depot.title"))}</h1>
+        <p style="margin:0;font-size:14px;color:var(--muted);line-height:1.5;max-width:440px">${esc(t("depot.lead"))} ${esc(t("depot.sub"))}</p>
+      </div>
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:center">
+        <button class="cta" data-act="pickSource">${I.folder("currentColor", 2)}${esc(t("depot.pick"))}</button>
+        <button class="btn" data-act="pickArchives">${I.archive}${esc(t("depot.pickArchives"))}</button>
+        <span style="font-size:13.5px;color:var(--faint)">${esc(t("depot.orDrag"))}</span>
+      </div>
+      <div class="structure">
+        <div class="overline" style="margin-bottom:11px">${esc(t("depot.structure"))}</div>
+        <div class="lines">
+          <div style="color:var(--muted)">base/</div>
+          <div style="padding-left:16px"><span style="font-weight:550">${esc(t("depot.sample", { n: "01" }))}/</span><span style="color:var(--faint)"> ${esc(t("depot.oneFile", { ext }))}</span></div>
+          <div style="padding-left:32px;color:var(--muted)">001.webp · 002.webp · 003.webp …</div>
+          <div style="padding-left:16px"><span style="font-weight:550">${esc(t("depot.sample", { n: "02" }))}/</span><span style="color:var(--faint)"> ${esc(t("depot.oneFile", { ext }))}</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="actionbar" style="gap:10px">
+    <span style="font-size:12.5px;color:var(--muted)">${esc(t("depot.formats"))}</span>
+    ${formats.map((f) => `<span class="pill">${f}</span>`).join("")}
+    <span style="font-size:12.5px;color:var(--muted);margin-left:8px">${esc(t("depot.archives"))}</span>
+    <span class="pill">ZIP · CBZ</span><span class="pill">RAR · CBR</span>
+    <span class="spacer"></span>
+    <span style="font-size:12.5px;color:var(--faint)">${esc(t("depot.safe"))}</span>
+  </div>`;
+}
+
+// ---------- 2 · file d'attente
+function chip(act, p, title) {
+  if (!p) return "";
+  return `<button class="chip" data-act="${act}" title="${esc(title + " — " + p.full)}">
+    <span style="flex:none;color:var(--muted)">${I.folder("var(--muted)")}</span>
+    ${p.parent ? `<span class="dim">${esc(p.parent)} /</span>` : ""}
+    <span class="strong">${esc(p.name)}</span></button>`;
+}
+
+function selection() {
+  const all = S.volumes || [];
+  const sel = all.filter((v, i) => !S.off.has(i));
+  return { all, sel, pages: sel.reduce((s, v) => s + v.pages, 0), bytes: sel.reduce((s, v) => s + v.bytes, 0) };
+}
+
+function queueHtml() {
+  const fmt = fmtLabel();
+  const { all, sel, pages: nPages, bytes } = selection();
+  const live = sel.length > 0;
+  let list;
+  if (!S.volumes) {
+    list = `<div class="empty">${esc(t("queue.scanning"))}</div>`;
+  } else if (!all.length) {
+    const name = S.paths && S.paths.source ? S.paths.source.name : t("queue.theSource");
+    list = `<div class="empty"><span>${esc(t("queue.noneIn", { name }))}</span>
+      <button class="btn" data-act="pickSource">${I.folder()}${esc(t("queue.pickOther"))}</button></div>`;
+  } else {
+    list = all.map((v, i) => {
+      const on = !S.off.has(i);
+      return `<label class="row">
+        <input type="checkbox" data-toggle="${i}" ${on ? "checked" : ""} aria-label="${esc(v.title)}">
+        ${book("lg", i, v.key, on ? "border-left-color:var(--accent)" : "")}
+        <div style="flex-grow:1;min-width:0;display:flex;flex-direction:column;gap:3px">
+          <div class="title">${esc(v.title)}</div>
+          <div class="sub num">${esc(pages(v.pages))} · ${esc(v.formats.join(", "))}${v.archive ? " · " + esc(t("queue.archive", { kind: v.archive })) : ""}${v.parts > 1 ? " · " + esc(t("queue.merged", { n: v.parts })) : ""}</div>
+        </div>
+        ${v.suspects.length ? `<span class="badge" title="${esc(v.suspects.map((s) => s.file + " : " + trWhy(s.why)).join("\n"))}">${esc(t("n.suspects", { n: v.suspects.length }))}</span>` : ""}
+        <span class="sub num" style="font-size:13px;flex:none;width:72px;text-align:right">${size(v.bytes)}</span>
+      </label>`;
+    }).join("");
+  }
+  const src = S.paths && S.paths.source;
+  const out = S.paths && S.paths.output;
+  return `
+  <div class="body">
+    <div class="head">
+      <div style="display:flex;flex-direction:column;gap:12px;min-width:0">
+        <h1 class="display" style="font-size:27px;font-weight:650;letter-spacing:-0.022em">${esc(t("queue.title"))}</h1>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0">
+          ${chip("pickSource", src, t("queue.source"))}
+          ${I.arrow}
+          ${chip("pickOutput", out, t("queue.output"))}
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:7px;flex:none">
+        <span class="overline" id="lblSortie">${esc(t("queue.format"))}</span>
+        <div class="seg" role="group" aria-labelledby="lblSortie">
+          <button data-act="fmt" data-fmt="cbz" aria-pressed="${fmt === "CBZ"}">CBZ</button>
+          <button data-act="fmt" data-fmt="pdf" aria-pressed="${fmt === "PDF"}">PDF</button>
+        </div>
+      </div>
+    </div>
+    <div class="list">${list}</div>
+  </div>
+  <div class="fade"></div>
+  <div class="actionbar">
+    <span class="meta num">${S.volumes ? esc(t("queue.footer", { sel: sel.length, vols: vols(all.length), pages: pages(nPages), size: size(bytes) })) : ""}</span>
+    <span class="spacer"></span>
+    ${all.length ? `<button class="btn ghost" data-act="toggleAll">${esc(live ? t("queue.uncheckAll") : t("queue.checkAll"))}</button>` : ""}
+    <button class="cta" data-act="start" ${live ? "" : "disabled"}>
+      <span>${esc(live ? t("queue.cta", { vols: vols(sel.length), fmt }) : t("queue.none"))}</span>
+      <span class="kbd">Ctrl ↵</span>
+    </button>
+  </div>`;
+}
+
+// ---------- 3 · reliure en cours
+function runHtml() {
+  const stat = (id, key, val) => `<div style="display:flex;flex-direction:column;gap:5px"><span class="overline">${esc(t(key))}</span><span id="${id}" class="num" style="font-size:19px;font-weight:600;letter-spacing:-0.02em">${val}</span></div>`;
+  return `
+  <div class="body" style="gap:22px">
+    <div class="head" style="gap:28px">
+      <div style="display:flex;align-items:flex-end;gap:20px;min-width:0">
+      <div class="cover-lg" id="runCover" role="img"></div>
+      <div style="display:flex;flex-direction:column;gap:5px;min-width:0">
+        <span id="runLabel" style="font-size:11.5px;color:var(--accent-text);letter-spacing:0.06em;text-transform:uppercase;font-weight:600"></span>
+        <div id="runPct" class="num display" style="font-size:46px;font-weight:680;letter-spacing:-0.038em;line-height:1">${pct(0)}</div>
+        <span id="runSub" class="num" style="font-size:13.5px;color:var(--muted)"></span>
+      </div>
+      </div>
+      <div style="display:flex;gap:30px;flex:none;padding-bottom:4px">
+        ${stat("stRate", "run.rate", "—")}${stat("stLeft", "run.left", "—")}${stat("stWritten", "run.written", size(0))}
+      </div>
+    </div>
+    <div class="bar" role="progressbar" aria-label="${esc(t("run.progress"))}" aria-valuemin="0" aria-valuemax="100" id="runBar"><div id="runBarFill" style="width:0%"></div></div>
+    <div class="list" id="runList"></div>
+  </div>
+  <div class="fade"></div>
+  <div class="actionbar">
+    <span class="meta num" id="runCurrent" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 200px"></span>
+    <button class="btn" data-act="pause" id="btnPause"></button>
+    <button class="btn ghost" data-act="cancel" id="btnCancel"></button>
+  </div>`;
+}
+
+function updateRun() {
+  if (S.screen !== "run" || !S.run) return;
+  const snap = S.run.snap || { pagesDone: 0, pagesTotal: S.run.vols.reduce((s, v) => s + v.pages, 0), volsDone: 0, vols: S.run.vols.map(() => ({ state: "wait", done: 0 })), written: 0, rate: 0, remaining: null, paused: false, current: null };
+  const p = snap.pagesTotal ? Math.floor((snap.pagesDone / snap.pagesTotal) * 100) : 0;
+  $("runPct").textContent = pct(p);
+  $("runBarFill").style.width = p + "%";
+  $("runBar").setAttribute("aria-valuenow", p);
+  $("runLabel").textContent = snap.paused ? t("run.paused") : (S.cancelling ? t("run.cancelling") : t("run.label"));
+  $("runLabel").style.color = snap.paused ? "var(--muted)" : "var(--accent-text)";
+  $("runSub").textContent = t("pagesOf", { done: snap.pagesDone, total: snap.pagesTotal }) + " · " + t("n.volsDone", { n: snap.volsDone });
+  $("stRate").textContent = snap.rate > 0 ? dec(snap.rate, 1) + " " + t("unit.pps") : "—";
+  $("stLeft").textContent = snap.remaining != null
+    ? (snap.remaining < 60 ? t("left.s", { n: Math.max(1, Math.round(snap.remaining)) }) : t("left.min", { n: Math.round(snap.remaining / 60) }))
+    : "—";
+  $("stWritten").textContent = size(snap.written);
+
+  const c = snap.current;
+  const pausedPrefix = snap.paused ? t("run.paused") + " · " : "";
+  $("runCurrent").textContent = S.cancelling ? t("run.cancelNote")
+    : c ? pausedPrefix + c.vol + " · " + (c.page ? t("run.page", { page: c.page, total: c.total }) + (c.file ? " · " + c.file : "") : t("run.reading"))
+    : (snap.paused ? t("run.paused") : "");
+
+  const btn = $("btnPause");
+  btn.innerHTML = snap.paused ? I.play + esc(t("run.resume")) : I.pause + esc(t("run.pause"));
+  btn.dataset.act = snap.paused ? "resume" : "pause";
+  $("btnCancel").textContent = S.cancelArmed ? t("run.confirmCancel") : t("run.cancel");
+
+  const list = $("runList");
+  const scroll = list.scrollTop;
+  list.innerHTML = S.run.vols.map((v, i) => {
+    const s = snap.vols[i] || { state: "wait", done: 0 };
+    const active = s.state === "active", wait = s.state === "wait", bad = s.state === "failed", warn = s.state === "issues";
+    const done = s.state === "done" || warn;
+    let icon, spine, right, rightFg = "var(--muted)";
+    if (done) { icon = I.check(warn ? "var(--amber)" : "var(--green)"); spine = warn ? "rgba(217,163,60,0.55)" : "rgba(94,174,119,0.55)"; right = size(s.bytes) + " · " + dur(s.secs); }
+    else if (bad) { icon = I.cross("var(--amber)"); spine = "rgba(217,163,60,0.55)"; right = t("run.notBound"); rightFg = "var(--amber)"; }
+    else if (active) { icon = `<div class="dot"></div>`; spine = "var(--accent)"; right = pct(v.pages ? Math.floor((s.done / v.pages) * 100) : 0); rightFg = snap.paused ? "var(--muted)" : "var(--accent-text)"; }
+    else { icon = `<div class="ring"></div>`; spine = "rgba(var(--ov),0.10)"; right = t("run.waiting"); }
+    const w = v.pages ? (s.done / v.pages) * 100 : 0;
+    return `<div class="vrow ${active ? "active" : ""} ${snap.paused ? "paused" : ""}">
+      <div class="state">${icon}</div>
+      ${book("sm", i, v.key, "border-left-color:" + spine + ";opacity:" + (wait ? 0.45 : 1))}
+      <div style="flex-grow:1;min-width:0;display:flex;flex-direction:column;gap:5px">
+        <div style="display:flex;align-items:baseline;gap:10px;min-width:0">
+          <span style="font-size:14px;font-weight:${active ? 650 : 500};letter-spacing:-0.008em;color:${wait ? "var(--muted)" : "var(--fg)"};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(v.title)}</span>
+          <span class="num sub" style="flex:none">${esc(pages(v.pages))}</span>
+        </div>
+        ${active ? `<div style="display:flex;align-items:center;gap:11px">
+          <div class="bar thin"><div style="width:${w}%;${snap.paused ? "background:var(--muted)" : ""}"></div></div>
+          <span class="num" style="font-size:12px;color:var(--muted);flex:none">${nf(s.done)} / ${nf(v.pages)}</span></div>` : ""}
+      </div>
+      <span class="num" style="font-size:12.5px;color:${rightFg};flex:none;width:96px;text-align:right">${esc(right)}</span>
+    </div>`;
+  }).join("");
+  list.scrollTop = scroll;
+  updateCover();
+  updateHeader();
+}
+
+// ---------- 4 · terminé
+function pipeline(v) {
+  const parts = [];
+  if (v.reencoded) parts.push(t("done.reenc", { formats: v.reencFormats.length ? v.reencFormats.join(", ") : t("done.images"), q: String(v.quality) }));
+  if (v.copied) parts.push(t("done.copied"));
+  if (v.keptJxl) parts.push(t("done.keptJxl"));
+  return parts.join(" · ");
+}
+
+function volMeta(v) {
+  if (v.outcome === "written") {
+    const p = v.pagesOk === v.pagesTotal ? pages(v.pagesTotal) : t("pagesOf", { done: v.pagesOk, total: v.pagesTotal });
+    return p + (pipeline(v) ? " · " + pipeline(v) : "");
+  }
+  if (v.outcome === "cancelled") return t("done.metaCancelled");
+  if (v.outcome === "abandoned") return t("done.metaAbandoned");
+  if (v.outcome === "empty") return t("done.metaEmpty");
+  return t("done.metaFailed", { err: v.error });
+}
+
+function doneHtml() {
+  const r = S.report;
+  const bound = r.vols.filter((v) => v.outcome === "written");
+  const pagesOk = r.vols.reduce((s, v) => s + v.pagesOk, 0);
+  const pagesTotal = r.vols.reduce((s, v) => s + v.pagesTotal, 0);
+  const bytes = bound.reduce((s, v) => s + v.bytes, 0);
+  const issuePages = r.vols.reduce((s, v) => s + v.issues.length, 0);
+  const issueVols = r.vols.filter((v) => v.issues.length || v.outcome === "failed" || v.outcome === "abandoned" || v.outcome === "empty");
+  const unbound = r.vols.filter((v) => v.outcome !== "written" && v.outcome !== "cancelled");
+  const fmt = r.format.toUpperCase();
+
+  let banner = "";
+  if (issueVols.length) {
+    const text = !unbound.length
+      ? t("done.bannerSkipped", { pages: t("n.skipped", { n: issuePages }), vols: vols(issueVols.length) })
+      : t("n.unbound", { n: unbound.length }) + (issuePages ? " · " + t("n.unreadable", { n: issuePages }) : "") + " — " + t("done.detailBelow");
+    const retry = issuePages ? t("n.retry", { n: issuePages }) : t("done.retry");
+    banner = `<div class="banner">${I.info}
+      <span class="num" style="font-size:13.5px">${esc(text)}</span>
+      <span class="spacer"></span>
+      <button class="btn warn" data-act="retry" style="font-size:13px;font-weight:600;padding:7px 13px;border-radius:8px">${esc(retry)}</button></div>`;
+  }
+
+  const rows = r.vols.map((v, i) => {
+    const ok = v.outcome === "written";
+    const warn = v.issues.length > 0 || !ok;
+    const tick = v.outcome === "cancelled" ? "var(--faint)" : warn ? "var(--amber)" : "var(--green)";
+    const issues = v.issues.length ? `<div class="issues">${v.issues.map((it, k) => `
+        <div class="issue">
+          <span class="f num">${esc(it.file)}</span>
+          <span class="w">${esc(trWhy(it.why))} — ${esc(t("done.notIntegrated"))}</span>
+          <span class="spacer"></span>
+          <button data-act="locate" data-v="${i}" data-k="${k}">${esc(t("done.locate"))}</button>
+        </div>`).join("")}</div>` : "";
+    return `<div class="drow">
+      <div style="display:flex;align-items:center;gap:14px">
+        ${ok ? I.check(tick) : I.cross(tick)}
+        ${book("sm", i, v.key, "border-left-color:" + tick)}
+        <div style="flex-grow:1;min-width:0;display:flex;flex-direction:column;gap:3px">
+          <span class="title" style="font-size:14px;${ok ? "" : "color:var(--muted)"}">${esc(ok ? v.file : v.title)}</span>
+          <span class="sub num">${esc(volMeta(v))}</span>
+        </div>
+        <span class="sub num" style="flex:none;width:68px;text-align:right">${ok ? size(v.bytes) : ""}</span>
+      </div>${issues}</div>`;
+  }).join("");
+
+  const summary = (pagesOk === pagesTotal ? pages(pagesTotal) : t("pagesOf", { done: pagesOk, total: pagesTotal })) + " · " + size(bytes) + " · " + dur(r.secs);
+  return `
+  <div class="body" style="gap:18px">
+    <div class="head" style="gap:28px">
+      <div style="display:flex;flex-direction:column;gap:5px">
+        <span style="font-size:11.5px;color:${r.cancelled ? "var(--amber)" : "var(--green)"};letter-spacing:0.06em;text-transform:uppercase;font-weight:600">${esc(r.cancelled ? t("done.cancelled") : t("done.ok"))}</span>
+        <h1 class="num display" style="font-size:33px;font-weight:680;letter-spacing:-0.03em;line-height:1.05">${esc(t("n.bound", { n: bound.length }))}</h1>
+        <span class="num" style="font-size:13.5px;color:var(--muted)">${esc(summary)}</span>
+      </div>
+      <button class="btn" data-act="openOutput">${I.folder()}${esc(t("done.openFolder", { fmt }))}</button>
+    </div>
+    ${banner}
+    <div class="list">${rows}</div>
+  </div>
+  <div class="fade"></div>
+  <div class="actionbar">
+    <span class="meta">${esc(t("done.noTemp"))}</span>
+    <span class="spacer"></span>
+    <button class="btn ghost" data-act="exportLog">${esc(t("done.exportLog"))}</button>
+    <button class="cta" data-act="newQueue">${esc(t("done.newQueue"))}</button>
+  </div>`;
+}
+
+/** Journal texte, dans la langue de l'interface. */
+function buildLog() {
+  const r = S.report;
+  const L = [t("log.title"), t("log.format") + " : " + r.format.toUpperCase(), t("log.output") + " : " + r.outDir,
+    t("log.duration") + " : " + dur(r.secs) + (r.cancelled ? " (" + t("log.cancelled") + ")" : ""), ""];
+  for (const v of r.vols) {
+    const state = v.outcome === "written" ? t("log.ok") + "  " + v.file
+      : v.outcome === "cancelled" ? t("log.cancelledVol") : t("log.fail") + "  " + volMeta(v);
+    L.push("[" + v.title + "] " + state + " — " + v.pagesOk + "/" + v.pagesTotal + " · " + size(v.bytes) + " · " + dur(v.secs));
+    for (const it of v.issues) L.push("    " + t("log.skipped") + " : " + it.path + " — " + trWhy(it.why));
+  }
+  return L.join("\r\n") + "\r\n";
+}
+
+// ------------------------------------------------------------------ réglages
+const q = $("setQuality"), par = $("setParallel"), tpl = $("setTemplate");
+
+function fillSettings() {
+  const st = S.settings;
+  if (!st) return;
+  q.value = st.quality;
+  $("valQuality").textContent = st.quality;
+  par.max = Math.max(2, S.cores);
+  par.value = st.parallel;
+  $("valParallel").textContent = st.parallel;
+  $("hintParallel").textContent = t("set.parallelHint", { cores: t("n.cores", { n: S.cores }) });
+  if (document.activeElement !== tpl) tpl.value = st.template;
+  $("hintTemplate").textContent = t("set.templateHint", { ex: S.preview, tokens: t("set.tokens") });
+  document.querySelectorAll("[data-set]").forEach((el) => { el.checked = !!st[el.dataset.set]; });
+  fillTheme();
+  fillLangs();
+  fillUpdate();
+  fillReset();
+  fillOutput();
+}
+
+// Dossier d'enregistrement : choisi, par défaut (Documents\Reliure pour l'appli
+// installée), ou à côté de la source pour l'exécutable autonome.
+function fillOutput() {
+  const p = S.paths || {};
+  const out = p.output, def = p.outputDefault;
+  $("setOutputPath").textContent = out ? out.full : "—";
+  let hint;
+  if (p.outputCustom) hint = def ? t("set.outputIsCustom", { path: def.full }) : t("set.outputBeside");
+  else if (def) hint = t("set.outputIsDefault");
+  else hint = t("set.outputBeside");
+  $("hintOutput").textContent = hint;
+  $("btnResetOutput").hidden = !p.outputCustom;
+}
+
+// Thème : `look` est le thème affiché, décidé par Rust (choix ou réglage Windows).
+function setLook(look) {
+  S.look = look === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = S.look;
+  fillTheme();
+}
+
+function fillTheme() {
+  const pref = (S.settings && S.settings.theme) || "system";
+  document.querySelectorAll("[data-theme-opt]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.themeOpt === pref)));
+  $("hintTheme").textContent = pref === "system"
+    ? t("set.themeSystem", { look: S.look === "light" ? t("set.lookLight") : t("set.lookDark") })
+    : pref === "light" ? t("set.themeLight") : t("set.themeDark");
+}
+
+function fillLangs() {
+  const pref = (S.settings && S.settings.language) || "auto";
+  const opt = (code, icon, name) => `<button class="lang" data-act="lang" data-lang="${code}" aria-pressed="${pref === code}" lang="${code === "auto" ? S.lang : code}">${icon}<span class="n">${esc(name)}</span></button>`;
+  $("langList").innerHTML = opt("auto", I.monitor, t("set.langAuto")) + window.LANGS.map((l) => opt(l.code, flag(l.country), l.name)).join("");
+  const current = window.LANGS.find((l) => l.code === S.lang);
+  $("hintLang").textContent = pref === "auto" ? t("set.langAutoHint", { lang: current ? current.name : S.lang }) : t("set.langHint");
+}
+
+function fillReset() {
+  const b = $("btnResetAll");
+  b.textContent = S.resetArmed ? t("set.resetConfirm") : t("set.resetAll");
+  b.classList.toggle("armed", S.resetArmed);
+  b.disabled = !!S.run;
+}
+
+function fillUpdate() {
+  const u = S.update;
+  $("updVersion").textContent = t("set.version", { v: u.current || "—" });
+  const btn = $("btnUpdate"), status = $("updStatus"), bar = $("updBar");
+  let text = "", label = t("set.check"), act = "checkUpdate", disabled = false, showBar = false;
+  switch (u.state) {
+    case "unconfigured": text = t("set.notConfigured"); disabled = true; break;
+    case "checking": text = t("set.checking"); label = t("set.checking"); disabled = true; break;
+    case "uptodate": text = t("set.upToDate"); break;
+    case "available":
+      text = S.run ? t("set.available", { v: u.version }) + " " + t("set.busy") : t("set.available", { v: u.version });
+      label = t("set.install"); act = "installUpdate"; disabled = !!S.run; break;
+    case "noasset": text = t("set.noAsset", { v: u.version }); break;
+    case "downloading": text = t("set.downloading", { pct: pct(u.pct || 0) }); label = t("set.install"); disabled = true; showBar = true; break;
+    case "installing": text = t("set.installing"); label = t("set.install"); disabled = true; showBar = true; break;
+    case "error": text = t("set.updateError", { err: u.err || "" }); break;
+  }
+  status.textContent = text;
+  btn.textContent = label;
+  btn.dataset.act = act;
+  btn.disabled = disabled;
+  btn.hidden = u.state === "unconfigured";
+  btn.classList.toggle("primary", act === "installUpdate");
+  bar.hidden = !showBar;
+  $("updBarFill").style.width = (u.state === "installing" ? 100 : (u.pct || 0)) + "%";
+  $("updNotes").hidden = !(u.page && (u.state === "available" || u.state === "noasset"));
+  $("updDot").hidden = u.state !== "available";
+}
+
+function patch(p) {
+  Object.assign(S.settings, p);
+  send("settings", { patch: p });
+}
+
+q.addEventListener("input", () => { $("valQuality").textContent = q.value; });
+q.addEventListener("change", () => patch({ quality: Number(q.value) }));
+par.addEventListener("input", () => { $("valParallel").textContent = par.value; });
+par.addEventListener("change", () => patch({ parallel: Number(par.value) }));
+let tplTimer = 0;
+tpl.addEventListener("input", () => { clearTimeout(tplTimer); tplTimer = setTimeout(() => patch({ template: tpl.value }), 250); });
+document.querySelectorAll("[data-set]").forEach((el) => el.addEventListener("change", () => patch({ [el.dataset.set]: el.checked })));
+
+function openPanel(open) {
+  S.panel = open;
+  $("app").classList.toggle("panel-open", open);
+  $("panel").setAttribute("aria-hidden", open ? "false" : "true");
+  $("stage").inert = open;
+  if (open) setTimeout(() => $("btnClose").focus(), 30);
+  else $("btnSettings").focus();
+}
+
+/** Change de langue sans quitter l'écran en cours. */
+function relabel() {
+  applyLang();
+  fillSettings();
+  if (S.screen) render(false);
+}
+
+// ------------------------------------------------------------------ toast
+let toastTimer = 0;
+function toast(text) {
+  const el = $("toast");
+  el.textContent = text;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 3600);
+}
+
+// ------------------------------------------------------------------ actions
+function start() {
+  if (S.screen !== "queue" || !S.volumes) return;
+  const ids = S.volumes.map((v, i) => i).filter((i) => !S.off.has(i));
+  if (!ids.length) return;
+  send("start", { ids });
+}
+
+const actions = {
+  openPanel: () => openPanel(true),
+  closePanel: () => openPanel(false),
+  pickSource: () => send("pickSource", { title: t("dlg.source") }),
+  pickOutput: () => send("pickOutput", { title: t("dlg.output") }),
+  pickArchives: () => send("pickArchives", { title: t("dlg.archives"), filter: t("dlg.archiveFilter") }),
+  fmt: (el) => { if (S.settings.format !== el.dataset.fmt) { S.settings.format = el.dataset.fmt; send("setFormat", { format: el.dataset.fmt }); render(); } },
+  toggleAll: () => {
+    const live = selection().sel.length > 0;
+    S.off = live ? new Set(S.volumes.map((v, i) => i)) : new Set();
+    render();
+  },
+  start,
+  pause: () => send("pause"),
+  resume: () => send("resume"),
+  cancel: () => {
+    if (!S.cancelArmed) {
+      S.cancelArmed = true; updateRun();
+      setTimeout(() => { S.cancelArmed = false; updateRun(); }, 3000);
+      return;
+    }
+    S.cancelArmed = false; S.cancelling = true; updateRun();
+    send("cancel");
+  },
+  retry: () => send("retry"),
+  openOutput: () => send("openOutput"),
+  locate: (el) => { const it = S.report.vols[+el.dataset.v].issues[+el.dataset.k]; send("locate", { path: it.path }); },
+  exportLog: () => send("exportLog", { title: t("dlg.log"), fileName: t("dlg.logFile"), filter: t("dlg.text"), text: buildLog() }),
+  newQueue: goHome,
+  home: () => {
+    if (S.screen !== "run") { goHome(); return; }
+    if (!S.homeArmed) {
+      S.homeArmed = true; fillHome();
+      setTimeout(() => { S.homeArmed = false; fillHome(); }, 3000);
+      return;
+    }
+    S.homeArmed = false; S.homeAfterCancel = true; fillHome();
+    if (!S.cancelling) { S.cancelArmed = false; S.cancelling = true; updateRun(); send("cancel"); }
+  },
+  resetSettings: () => send("resetSettings"),
+  resetOutput: () => send("resetOutput"),
+  theme: (el) => { if (S.settings.theme !== el.dataset.themeOpt) patch({ theme: el.dataset.themeOpt }); fillTheme(); },
+  lang: (el) => {
+    if (S.settings.language === el.dataset.lang) return;
+    patch({ language: el.dataset.lang });
+    relabel();
+    const again = document.querySelector(`[data-lang="${el.dataset.lang}"]`);
+    if (again) again.focus({ preventScroll: true });
+  },
+  checkUpdate: () => { S.update.state = "checking"; fillUpdate(); send("checkUpdate"); },
+  installUpdate: () => { S.update.state = "downloading"; S.update.pct = 0; fillUpdate(); send("installUpdate"); },
+  openNotes: () => send("openNotes"),
+  resetAll: () => {
+    if (!S.resetArmed) {
+      S.resetArmed = true; fillReset();
+      setTimeout(() => { S.resetArmed = false; fillReset(); }, 3500);
+      return;
+    }
+    S.resetArmed = false; fillReset();
+    send("resetAll");
+  },
+};
+
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-act]");
+  if (!el || el.disabled) return;
+  const fn = actions[el.dataset.act];
+  if (fn) { e.preventDefault(); fn(el); }
+});
+
+document.addEventListener("change", (e) => {
+  const el = e.target;
+  if (el.dataset && el.dataset.toggle !== undefined) {
+    const i = Number(el.dataset.toggle);
+    if (el.checked) S.off.delete(i); else S.off.add(i);
+    render();
+    const again = document.querySelector(`[data-toggle="${i}"]`);
+    if (again) again.focus({ preventScroll: true });
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && S.panel) { e.preventDefault(); openPanel(false); return; }
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !S.panel) { e.preventDefault(); start(); }
+});
+document.addEventListener("contextmenu", (e) => { if (!e.target.closest("input")) e.preventDefault(); });
+
+// ------------------------------------------------------------------ messages de Rust
+function recv(m) {
+  switch (m.type) {
+    case "init":
+      S.settings = m.settings; S.cores = m.cores; S.preview = m.preview; S.paths = m.paths;
+      S.volumes = null; S.off = new Set(); S.report = null;
+      if (m.update) S.update = m.update;
+      setLook(m.look);
+      applyLang();
+      fillSettings();
+      if (m.hasSource) setScreen("queue"); else setScreen("depot");
+      break;
+    case "paths":
+      S.paths = m.paths;
+      fillOutput();
+      if (S.screen === "queue") render();
+      break;
+    case "scanning":
+      S.volumes = null; S.off = new Set();
+      if (S.screen !== "run") setScreen("queue");
+      break;
+    case "volumes":
+      S.volumes = m.volumes; S.off = new Set();
+      if (S.screen === "queue" || S.screen === "depot") setScreen("queue");
+      break;
+    case "look":
+      setLook(m.look);
+      break;
+    case "settings":
+      S.settings = m.settings; S.preview = m.preview;
+      fillSettings();
+      break;
+    case "runStarted":
+      S.run = { vols: m.vols, snap: null }; S.cancelling = false; S.homeAfterCancel = false;
+      setScreen("run"); fillUpdate(); fillReset();
+      break;
+    case "progress":
+      if (S.run) { S.run.snap = m.snap; updateRun(); }
+      break;
+    case "finished":
+      S.report = m.report; S.run = null; S.cancelling = false;
+      if (S.homeAfterCancel) goHome(); else setScreen("done");
+      fillUpdate(); fillReset();
+      break;
+    case "drag":
+      S.drag = m.over;
+      { const z = $("zone"); if (z) z.classList.toggle("drag", m.over); }
+      break;
+    case "update":
+      S.update = Object.assign({}, S.update, m.update);
+      fillUpdate();
+      if (m.notify) toast(t("toast.updateAvailable", { v: S.update.version }));
+      break;
+    case "thumb":
+      addThumb(m.key, m.src);
+      break;
+    case "toast":
+      toast(m.key ? t(m.key, m.vars || {}) : m.text);
+      break;
+  }
+}
+
+applyLang();
+window.app = { recv };
+send("ready");
+})();
+</script>
+</body>
+</html>

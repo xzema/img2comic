@@ -1,0 +1,37 @@
+# CONTRAT DE LICENCE, DE CONFIDENTIALITÉ ET D'EXONÉRATION DE RESPONSABILITÉ
+
+Logiciel : Reliure (reliure.exe et img2comic.exe). Éditeur et créateur : KOUAME (ci-après « le Créateur »).
+
+Veuillez lire attentivement ce contrat. En cochant la case d'acceptation, en installant ou en utilisant le logiciel, vous (ci-après « l'Utilisateur ») reconnaissez l'avoir lu, compris et accepté sans réserve. Si vous n'acceptez pas ces conditions, n'installez pas le logiciel.
+
+## 1. Objet du logiciel
+
+Reliure a été créé dans le seul but de répondre au besoin de convertir des données que l'Utilisateur possède déjà — dossiers d'images (WebP, PNG, JPEG, TIFF, JPEG XL) et archives (ZIP, CBZ, RAR, CBR) — en fichiers CBZ ou PDF lisibles sur des supports numériques (liseuses, tablettes, ordinateurs, téléphones). Le logiciel ne fournit, ne télécharge, ne partage et ne distribue aucun contenu.
+
+## 2. Propriété des données sources et responsabilité de l'Utilisateur
+
+L'Utilisateur déclare et garantit être propriétaire des données sources qu'il soumet au logiciel, ou disposer de toutes les autorisations et de tous les droits nécessaires (notamment au titre du droit d'auteur et des droits voisins) pour les reproduire et les convertir. L'Utilisateur est seul responsable du choix des données traitées, de l'usage qu'il fait des fichiers produits et du respect des lois et règlements applicables, en particulier en matière de propriété intellectuelle. Le Créateur n'exerce aucun contrôle sur les données traitées et ne saurait être tenu pour responsable d'un usage illicite ou non autorisé du logiciel.
+
+## 3. Confidentialité et données personnelles
+
+Toutes les conversions sont effectuées localement, sur l'ordinateur de l'Utilisateur. Les images, archives et fichiers produits ne sont jamais envoyés au Créateur ni à un tiers. Le logiciel ne contient aucun système de télémétrie, de statistiques d'utilisation ni de publicité, et ne collecte aucune donnée personnelle.
+
+Les réglages de l'application (dossiers choisis, thème, langue, options de conversion) sont enregistrés uniquement sur l'ordinateur de l'Utilisateur, dans %APPDATA%\Reliure\settings.json, et peuvent être effacés à tout moment depuis l'application (« Réinitialiser l'application ») ou en supprimant ce fichier.
+
+Seule exception : lorsque la recherche de mises à jour est activée ou lancée par l'Utilisateur, le logiciel interroge le service GitHub (api.github.com) pour connaître la dernière version publiée, puis télécharge, le cas échéant, le nouvel exécutable. Cette requête ne transmet aucun fichier ni aucune donnée de l'Utilisateur ; elle est soumise aux conditions et à la politique de confidentialité de GitHub.
+
+## 4. Absence de garantie
+
+Le logiciel est fourni « EN L'ÉTAT », sans garantie d'aucune sorte, expresse ou implicite, y compris, sans s'y limiter, les garanties de qualité marchande, d'adéquation à un usage particulier, d'absence d'erreur ou de fonctionnement ininterrompu. Le Créateur ne garantit pas que les fichiers produits seront compatibles avec tous les lecteurs ou supports numériques. Il appartient à l'Utilisateur de conserver une copie de sauvegarde de ses données sources avant toute conversion.
+
+## 5. Limitation de responsabilité
+
+Dans toute la mesure permise par la loi applicable, le Créateur ne pourra en aucun cas être tenu responsable de tout dommage direct ou indirect, matériel ou immatériel, résultant de l'installation, de l'utilisation ou de l'impossibilité d'utiliser le logiciel, notamment : perte, altération ou corruption de données, perte de qualité des images, interruption d'activité, atteinte aux droits de tiers, ou tout litige né des données traitées ou des fichiers produits par l'Utilisateur. L'Utilisateur s'engage à garantir le Créateur contre toute réclamation de tiers liée à l'usage qu'il fait du logiciel et des données qu'il y soumet.
+
+## 6. Mises à jour et modification du contrat
+
+Le Créateur peut publier de nouvelles versions du logiciel et de ce contrat. L'installation ou l'utilisation d'une nouvelle version vaut acceptation du contrat qui l'accompagne.
+
+## 7. Dispositions générales
+
+Si une clause du présent contrat était jugée nulle ou inapplicable, les autres clauses resteraient pleinement en vigueur. Les limitations ci-dessus s'appliquent sans préjudice des droits impératifs reconnus à l'Utilisateur par la loi de son pays de résidence.
